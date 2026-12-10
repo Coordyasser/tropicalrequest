@@ -15,6 +15,13 @@
       "when": 1796870427048,
       "tag": "0001_proteger_funciones_internas_de_gatilhos",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796871213473,
+      "tag": "0002_preservar_requisicoes_ao_excluir_setor",
+      "breakpoints": true
     }
   ]
 }

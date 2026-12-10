@@ -1,13 +1,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-// Criar e alterar contas de setor. Só a conta de Compras pode chamar.
+// Criar, alterar e excluir contas de setor. Só a conta de Compras pode chamar.
 // Criar conta para outra pessoa exige a chave de administrador
 // (service role), que não pode ficar no navegador: por isso passa por aqui.
 //
 // Ações:
 //   { acao: "criar", email, senha, nome }
 //   { acao: "atualizar", id, nome?, senha? }
+//   { acao: "excluir", id }   (só contas de setor; as requisições ficam no histórico)
 
 const allowedOrigin = Deno.env.get('ALLOWED_ORIGIN') || '*';
 const corsHeaders = {
@@ -37,8 +38,13 @@ serve(async (req) => {
     return responder(401, { error: 'Não autorizado' });
   }
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-  const userSupabase = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!supabaseUrl || !anonKey || !serviceKey) {
+    return responder(500, { error: 'Configuração do serviço indisponível' });
+  }
+  const userSupabase = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authHeader } },
   });
   const { data: { user }, error: authError } = await userSupabase.auth.getUser();
@@ -46,7 +52,7 @@ serve(async (req) => {
     return responder(401, { error: 'Não autorizado' });
   }
 
-  const admin = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const admin = createClient(supabaseUrl, serviceKey);
 
   const { data: papelCompras } = await admin
     .from('user_roles')
@@ -110,6 +116,41 @@ serve(async (req) => {
         if (error) throw error;
       }
 
+      return responder(200, { ok: true });
+    }
+
+    if (acao === 'excluir') {
+      const id = typeof body.id === 'string' ? body.id : '';
+      if (!id) return responder(400, { error: 'Conta não informada' });
+      if (id === user.id) return responder(400, { error: 'Você não pode excluir a própria conta' });
+
+      const { data: alvoCompras } = await admin
+        .from('user_roles')
+        .select('id')
+        .eq('user_id', id)
+        .eq('role', 'compras')
+        .maybeSingle();
+      if (alvoCompras) {
+        return responder(400, { error: 'A conta do Setor de Compras não pode ser excluída' });
+      }
+
+      // Solta as requisições da conta antes de apagá-la: elas continuam no
+      // histórico de Compras, com o nome do setor em conta_nome. Se a coluna
+      // user_id ainda for NOT NULL (migration não aplicada), isto falha e a
+      // conta NÃO é excluída, então nenhuma requisição se perde.
+      const { error: soltarError } = await admin
+        .from('requisicoes')
+        .update({ user_id: null })
+        .eq('user_id', id);
+      if (soltarError) {
+        console.error('Erro ao preservar requisições antes de excluir conta:', soltarError);
+        return responder(500, {
+          error: 'Não foi possível preservar as requisições desta conta. Nada foi excluído.',
+        });
+      }
+
+      const { error } = await admin.auth.admin.deleteUser(id);
+      if (error) throw error;
       return responder(200, { ok: true });
     }
 

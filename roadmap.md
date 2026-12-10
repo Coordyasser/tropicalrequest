@@ -6,3 +6,6 @@
 - [x] Publicar `generate-pdf`.
 - [x] Desativar o cadastro público.
 - [x] Consultar e informar os perfis e papéis cadastrados.
+
+- [x] Preservar requisições ao excluir contas de setor e conferir a FK.
+- [x] Publicar e testar a ação excluir em gerenciar-contas, sem alterações em src/.
