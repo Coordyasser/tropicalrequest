@@ -44,6 +44,20 @@ serve(async (req) => {
       throw new Error("ID da requisição é obrigatório");
     }
 
+    // Lida com o cliente do próprio usuário: as regras do banco só deixam
+    // ver a requisição se ela for da conta dele ou se ele for Compras.
+    const { data: permitida } = await userSupabase
+      .from('requisicoes')
+      .select('id')
+      .eq('id', requisicaoId)
+      .maybeSingle();
+    if (!permitida) {
+      return new Response(
+        JSON.stringify({ error: 'Requisição não encontrada' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Initialize Supabase client com service role apenas para operações autorizadas
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey);
