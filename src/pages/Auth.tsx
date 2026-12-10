@@ -12,7 +12,6 @@ const Auth = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [isLogin, setIsLogin] = useState(true);
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -51,35 +50,19 @@ const Auth = () => {
     setLoading(true);
 
     try {
-      if (isLogin) {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
+      // Não há cadastro aqui: as contas de setor são criadas pelo
+      // Setor de Compras, na tela Contas.
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
 
-        if (error) throw error;
+      if (error) throw error;
 
-        toast({
-          title: "Login realizado!",
-          description: "Bem-vindo de volta.",
-        });
-      } else {
-        const { error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: `${window.location.origin}/`,
-          },
-        });
-
-        if (error) throw error;
-
-        toast({
-          title: "Cadastro realizado!",
-          description: "Você já pode fazer login.",
-        });
-        setIsLogin(true);
-      }
+      toast({
+        title: "Login realizado!",
+        description: "Bem-vindo de volta.",
+      });
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -111,7 +94,7 @@ const Auth = () => {
               Sistema de Requisições
             </CardTitle>
             <CardDescription>
-              {isLogin ? "Entre com sua conta" : "Crie sua conta"}
+              Entre com sua conta
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -150,17 +133,11 @@ const Auth = () => {
                 disabled={loading}
               >
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {isLogin ? "Entrar" : "Cadastrar"}
+                Entrar
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full"
-                onClick={() => setIsLogin(!isLogin)}
-                disabled={loading}
-              >
-                {isLogin ? "Não tem conta? Cadastre-se" : "Já tem conta? Entre"}
-              </Button>
+              <p className="text-center text-sm text-muted-foreground">
+                Não tem conta? Peça ao Setor de Compras.
+              </p>
             </form>
           </CardContent>
         </Card>

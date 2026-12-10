@@ -11,12 +11,14 @@ import {
   KanbanSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Users,
 } from "lucide-react";
 import { useState } from "react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { usePerfil } from "@/hooks/usePerfil";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -40,12 +42,17 @@ const navItems = [
   { path: "/kanban", label: "Kanban", icon: KanbanSquare },
 ];
 
+// Só a conta do Setor de Compras gerencia as contas de setor
+const navItemsCompras = [{ path: "/contas", label: "Contas", icon: Users }];
+
 export const Layout = ({ children }: LayoutProps) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [recolhido, setRecolhido] = useState(lerMenuRecolhido);
+  const { perfil, isCompras } = usePerfil();
+  const itensMenu = isCompras ? [...navItems, ...navItemsCompras] : navItems;
 
   const alternarMenu = () => {
     setRecolhido((atual) => {
@@ -73,7 +80,7 @@ export const Layout = ({ children }: LayoutProps) => {
 
   const NavLinks = ({ compacto = false }: { compacto?: boolean }) => (
     <>
-      {navItems.map((item) => {
+      {itensMenu.map((item) => {
         const Icon = item.icon;
         const isActive = location.pathname === item.path;
 
@@ -140,6 +147,15 @@ export const Layout = ({ children }: LayoutProps) => {
               Sistema de Requisições
             </h1>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+          {perfil && (
+            <span
+              className="hidden md:inline text-sm text-muted-foreground truncate max-w-[16rem]"
+              title={perfil.email}
+            >
+              {perfil.nome}
+            </span>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -149,6 +165,7 @@ export const Layout = ({ children }: LayoutProps) => {
             <LogOut className="h-4 w-4" />
             <span className="hidden sm:inline">Sair</span>
           </Button>
+          </div>
         </div>
       </header>
 

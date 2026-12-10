@@ -27,6 +27,10 @@
       "destination": "https://n8n-webhook.72.60.7.155.sslip.io/webhook/06bec45c-a4a9-4bdc-a4cd-a9c1fb64247d"
     },
     {
+      "source": "/api/n8n/setor",
+      "destination": "https://n8n-webhook.72.60.7.155.sslip.io/webhook/7ad56a0c-b376-45d1-8b55-286b4223912a"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

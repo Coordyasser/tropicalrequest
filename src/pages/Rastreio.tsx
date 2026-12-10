@@ -36,6 +36,7 @@ interface RastreioData {
     id: number;
     destino: string;
     solicitante: string;
+    conta_nome: string | null;
     observacao: string | null;
   };
   itens: Array<{
@@ -109,12 +110,7 @@ const Rastreio = () => {
           .select(
             `
             *,
-            requisicao:requisicoes (
-              id,
-              destino,
-              solicitante,
-              observacao
-            )
+            requisicao:requisicoes (*)
           `
           )
           .order("data_aprovacao", { ascending: false })
@@ -176,7 +172,9 @@ const Rastreio = () => {
       const filtered = data.filter((item) => {
         const idMatch = String(item.requisicao?.id ?? "").includes(term);
         const destinoMatch = item.requisicao?.destino?.toLowerCase().includes(term);
-        const solicitanteMatch = item.requisicao?.solicitante?.toLowerCase().includes(term);
+        const solicitanteMatch =
+          item.requisicao?.solicitante?.toLowerCase().includes(term) ||
+          item.requisicao?.conta_nome?.toLowerCase().includes(term);
         const observacaoMatch = item.requisicao?.observacao?.toLowerCase().includes(term);
         const produtoMatch = item.itens?.some((i) =>
           i.produto?.toLowerCase().includes(term)
@@ -199,7 +197,7 @@ const Rastreio = () => {
             <div className="relative flex-1 md:w-80">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Buscar por nº, destino, solicitante, produto ou observação..."
+                placeholder="Buscar por nº, destino, conta, solicitante, produto ou observação..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10"
@@ -291,7 +289,7 @@ const Rastreio = () => {
                     {filteredData.length === 0 ? (
                       <TableRow>
                         <TableCell
-                          colSpan={7}
+                          colSpan={8}
                           className="text-center py-12 text-muted-foreground"
                         >
                           {searchTerm
@@ -313,7 +311,10 @@ const Rastreio = () => {
                             #{item.requisicao?.id}
                           </TableCell>
                           <TableCell>{item.requisicao?.destino}</TableCell>
-                          <TableCell>{item.requisicao?.solicitante}</TableCell>
+                          <TableCell>
+                            <div className="font-medium">{item.requisicao?.conta_nome || "—"}</div>
+                            <div className="text-xs text-muted-foreground">{item.requisicao?.solicitante}</div>
+                          </TableCell>
                           <TableCell>
                             <div className="space-y-1">
                               {item.itens.slice(0, 2).map((produto, i) => (

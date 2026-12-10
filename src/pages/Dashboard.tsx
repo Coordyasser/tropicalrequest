@@ -34,6 +34,7 @@ import {
 } from "recharts";
 import { useToast } from "@/hooks/use-toast";
 import { produtoToFinalidade } from "@/data/produtosFinalidade";
+import { usePerfil } from "@/hooks/usePerfil";
 
 interface Stats {
   pendentes: number;
@@ -84,22 +85,16 @@ const Dashboard = () => {
   const [finalidadeData, setFinalidadeData] = useState<FinalidadeChartData[]>([]);
   const [origemData, setOrigemData] = useState<OrigemChartData[]>([]);
   const [statusData, setStatusData] = useState<StatusChartData[]>([]);
-  const [user, setUser] = useState<any>(null);
   const { toast } = useToast();
+  // Os números já vêm filtrados pelo banco: conta de setor vê só as próprias
+  // requisições, Compras vê todas.
+  const { perfil, isCompras } = usePerfil();
 
   // Filtros
   const [dataInicio, setDataInicio] = useState<string>("");
   const [dataFim, setDataFim] = useState<string>("");
   const [localOrigemFilter, setLocalOrigemFilter] = useState<string>("todos");
   const [locaisOrigem, setLocaisOrigem] = useState<string[]>([]);
-
-  useEffect(() => {
-    const fetchUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      setUser(user);
-    };
-    fetchUser();
-  }, []);
 
   useEffect(() => {
     const fetchLocaisOrigem = async () => {
@@ -358,10 +353,12 @@ const Dashboard = () => {
           animate={{ opacity: 1, y: 0 }}
         >
           <h2 className="text-3xl font-bold text-foreground mb-2">
-            Olá, {user?.email} 👋
+            Olá, {perfil?.nome ?? ""} 👋
           </h2>
           <p className="text-muted-foreground">
-            Bem-vindo ao sistema de requisições internas
+            {isCompras
+              ? "Bem-vindo ao sistema de requisições internas"
+              : "Aqui estão os números das requisições da sua conta"}
           </p>
         </motion.div>
 

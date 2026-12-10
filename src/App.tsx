@@ -7,6 +7,7 @@ import { useEffect, useState, lazy, Suspense } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Session } from "@supabase/supabase-js";
 import { useLogoUpload } from "@/hooks/useLogoUpload";
+import { PERFIL_QUERY_KEY } from "@/hooks/usePerfil";
 
 const Auth = lazy(() => import("./pages/Auth"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -14,6 +15,7 @@ const NovaRequisicao = lazy(() => import("./pages/NovaRequisicao"));
 const FilaRequisicoes = lazy(() => import("./pages/FilaRequisicoes"));
 const Rastreio = lazy(() => import("./pages/Rastreio"));
 const Kanban = lazy(() => import("./pages/Kanban"));
+const Contas = lazy(() => import("./pages/Contas"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -56,6 +58,23 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
 const App = () => {
   useLogoUpload(); // Auto-upload logo on app start
+
+  // Trocar de conta no mesmo navegador não pode reaproveitar o perfil
+  // (papel compras/setor) da conta anterior.
+  // SIGNED_IN também chega ao voltar para a aba, então compara o usuário.
+  useEffect(() => {
+    let usuarioAtual: string | null | undefined;
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      const usuario = session?.user.id ?? null;
+      if (usuarioAtual !== undefined && usuario !== usuarioAtual) {
+        queryClient.resetQueries({ queryKey: PERFIL_QUERY_KEY });
+      }
+      usuarioAtual = usuario;
+    });
+    return () => subscription.unsubscribe();
+  }, []);
   
   const PageLoader = () => (
     <div className="min-h-screen flex items-center justify-center bg-background">
@@ -109,6 +128,14 @@ const App = () => {
                 element={
                   <ProtectedRoute>
                     <Kanban />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/contas"
+                element={
+                  <ProtectedRoute>
+                    <Contas />
                   </ProtectedRoute>
                 }
               />

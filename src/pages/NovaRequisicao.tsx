@@ -19,6 +19,8 @@ import { Plus, Trash2, Send, Loader2 } from "lucide-react";
 import { useOpcoesFormulario } from "@/hooks/useOpcoesFormulario";
 import { ProdutoCombobox } from "@/components/ProdutoCombobox";
 import { PinDialog } from "@/components/PinDialog";
+import { usePerfil } from "@/hooks/usePerfil";
+import { enviarWebhook } from "@/lib/enviarWebhook";
 
 interface Item {
   produto: string;
@@ -29,6 +31,10 @@ interface Item {
 
 // URL do webhook N8N - configurada via variável de ambiente
 const N8N_WEBHOOK_URL = import.meta.env.VITE_N8N_WEBHOOK_URL as string;
+// Requisições criadas por contas de setor vão para outro webhook. O padrão
+// evita depender da variável estar cadastrada na Vercel.
+const N8N_SETOR_WEBHOOK_URL =
+  (import.meta.env.VITE_N8N_SETOR_WEBHOOK_URL as string | undefined) || "/api/n8n/setor";
 
 const formatFinalidade = (valor: string): string => {
   if (!valor) return "";
@@ -50,6 +56,8 @@ const NovaRequisicao = () => {
   const [pendingLocalValue, setPendingLocalValue] = useState("");
   const { toast } = useToast();
   const navigate = useNavigate();
+  // Só Compras mexe nas listas de locais e produtos (o banco também barra)
+  const { perfil, isCompras } = usePerfil();
 
   const {
     locaisOrigem,
@@ -61,16 +69,12 @@ const NovaRequisicao = () => {
     removeOpcao,
   } = useOpcoesFormulario();
 
-  // Preencher solicitante com o email do usuário ao carregar
+  // Preencher solicitante com o nome da conta (setor) ao carregar
   useEffect(() => {
-    const fetchUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user?.email) {
-        setSolicitante(user.email);
-      }
-    };
-    fetchUser();
-  }, []);
+    if (perfil?.nome) {
+      setSolicitante((atual) => atual || perfil.nome);
+    }
+  }, [perfil?.nome]);
 
   const addItem = () => {
     setItens([...itens, { produto: "", unidade: "", quantidade: "", finalidade: "" }]);
@@ -174,7 +178,8 @@ const NovaRequisicao = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Usuário não autenticado");
 
-      // Criar requisição
+      // Criar requisição. user_id e conta_nome são confirmados pelo banco
+      // (gatilho preencher_conta_requisicao) com a conta logada.
       const { data: requisicao, error: reqError } = await supabase
         .from("requisicoes")
         .insert({
@@ -204,47 +209,57 @@ const NovaRequisicao = () => {
 
       if (itensError) throw itensError;
 
-      // Notificar via N8N webhook
-      try {
-        const webhookPayload = {
-          requisicao_id: requisicao.id,
-          solicitante,
-          local_origem: localOrigem,
-          destino,
-          observacao,
-          status: "pendente",
-          data_criacao: new Date().toISOString(),
-          itens: itemsValidos.map((item) => ({
-            produto: item.produto,
-            unidade: item.unidade,
-            quantidade: item.quantidade,
-          })),
-        };
+      // Cada tipo de conta tem seu webhook no n8n: requisição criada pela
+      // conta do Setor de Compras vai para N8N_WEBHOOK_URL; criada por conta
+      // de setor, para N8N_SETOR_WEBHOOK_URL. O papel é conferido no banco na
+      // hora (não no perfil que a tela carregou, que pode ainda estar
+      // carregando).
+      const { data: papelCompras } = await supabase
+        .from("user_roles")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("role", "compras")
+        .maybeSingle();
+      const criadaPorCompras = !!papelCompras;
 
-        console.log("Enviando dados para N8N webhook:", webhookPayload);
+      // Tenta de novo sozinho se falhar; não bloqueia: a requisição já está salva
+      const webhookPayload = {
+        requisicao_id: requisicao.id,
+        solicitante,
+        conta_solicitante: requisicao.conta_nome,
+        local_origem: localOrigem,
+        destino,
+        observacao,
+        status: "pendente",
+        data_criacao: new Date().toISOString(),
+        itens: itemsValidos.map((item) => ({
+          produto: item.produto,
+          unidade: item.unidade,
+          quantidade: item.quantidade,
+        })),
+      };
 
-        const response = await fetch(N8N_WEBHOOK_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(webhookPayload),
+      const webhookOk = await enviarWebhook(
+        criadaPorCompras ? N8N_WEBHOOK_URL : N8N_SETOR_WEBHOOK_URL,
+        webhookPayload
+      );
+
+      if (webhookOk) {
+        toast({
+          title: "Requisição enviada!",
+          description: criadaPorCompras
+            ? "Sua requisição foi criada com sucesso."
+            : `A requisição #${requisicao.id} foi enviada para aprovação do Setor de Compras.`,
         });
-
-        if (!response.ok) {
-          throw new Error(`Webhook retornou status ${response.status}`);
-        }
-
-        console.log("Notificação enviada com sucesso para N8N");
-      } catch (webhookError) {
-        console.error("Erro ao enviar webhook para o n8n:", webhookError);
-        // Não bloqueia o fluxo principal se o webhook falhar
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Aviso: notificação não enviada",
+          description: criadaPorCompras
+            ? `A requisição #${requisicao.id} foi salva, mas o envio ao n8n falhou. Confira o n8n.`
+            : `A requisição #${requisicao.id} foi salva e já aparece para o Setor de Compras, mas o aviso automático falhou.`,
+        });
       }
-
-      toast({
-        title: "Requisição enviada!",
-        description: "Sua requisição foi criada com sucesso.",
-      });
 
       navigate("/fila");
     } catch (error: any) {
@@ -280,6 +295,11 @@ const NovaRequisicao = () => {
                   placeholder="Nome do solicitante"
                   className="rounded-lg"
                 />
+                {perfil && (
+                  <p className="text-xs text-muted-foreground">
+                    Enviada pela conta <span className="font-medium">{perfil.nome}</span>
+                  </p>
+                )}
               </div>
 
               <div className="grid md:grid-cols-2 gap-4">
@@ -300,20 +320,24 @@ const NovaRequisicao = () => {
                           {local}
                         </SelectItem>
                       ))}
-                      <SelectItem value="__novo__">
-                        + Adicionar novo local...
-                      </SelectItem>
-                      {localOrigem && (
+                      {isCompras && (
+                        <SelectItem value="__novo__">
+                          + Adicionar novo local...
+                        </SelectItem>
+                      )}
+                      {isCompras && localOrigem && (
                         <SelectItem value="__remover__">
                           Remover local selecionado
                         </SelectItem>
                       )}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">
-                    Use &quot;+ Adicionar novo local...&quot; para incluir um novo
-                    local de origem na lista.
-                  </p>
+                  {isCompras && (
+                    <p className="text-xs text-muted-foreground">
+                      Use &quot;+ Adicionar novo local...&quot; para incluir um novo
+                      local de origem na lista.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -374,8 +398,14 @@ const NovaRequisicao = () => {
                             updateItem(index, "produto", value)
                           }
                           produtos={produtos}
-                          onAddProduto={(nome, finalidade) => addOpcao("produto", nome, finalidade)}
-                          onRemoveProduto={(nome) => removeOpcao("produto", nome)}
+                          onAddProduto={
+                            isCompras
+                              ? (nome, finalidade) => addOpcao("produto", nome, finalidade)
+                              : undefined
+                          }
+                          onRemoveProduto={
+                            isCompras ? (nome) => removeOpcao("produto", nome) : undefined
+                          }
                         />
                       </div>
                       <div className="w-32 space-y-2">

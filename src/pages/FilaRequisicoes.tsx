@@ -53,10 +53,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { PinDialog } from "@/components/PinDialog";
 import { LinkDrive } from "@/components/LinkDrive";
+import { usePerfil } from "@/hooks/usePerfil";
+import { enviarWebhook } from "@/lib/enviarWebhook";
 
 interface Requisicao {
   id: number;
   solicitante: string;
+  conta_nome: string | null;
   destino: string;
   local_origem: string;
   status: string;
@@ -102,6 +105,9 @@ const FilaRequisicoes = () => {
   const [pendingEditReq, setPendingEditReq] = useState<Requisicao | null>(null);
   const [pinAction, setPinAction] = useState<"aprovar" | "editar">("aprovar");
   const { toast } = useToast();
+  // Compras vê todas e aprova/edita/exclui. Uma conta de setor só recebe
+  // do banco as próprias requisições e só consulta.
+  const { isCompras } = usePerfil();
 
   // Lista de destinos únicos
   const destinosUnicos = Array.from(
@@ -444,42 +450,41 @@ const FilaRequisicoes = () => {
 
       if (itensError) throw itensError;
 
-      // Enviar dados da requisição aprovada para o n8n
-      try {
-        const payload = {
-          id: req.id,
-          solicitante: req.solicitante,
-          destino: req.destino,
-          local_origem: req.local_origem,
-          status: "aprovada",
-          observacao: req.observacao,
-          data_criacao: req.created_at,
-          aprovado_por: user.email,
-          pdf_url: pdfUrl,
-          pdf_file_name: fileName,
-          itens: (itensData || []).map((item) => ({
-            produto: item.produto,
-            unidade: item.unidade,
-            quantidade: item.quantidade,
-          })),
-        };
+      // Enviar dados da requisição aprovada para o n8n (tenta de novo sozinho
+      // se falhar; não bloqueia: a aprovação já está salva)
+      const payload = {
+        id: req.id,
+        solicitante: req.solicitante,
+        conta_solicitante: req.conta_nome,
+        destino: req.destino,
+        local_origem: req.local_origem,
+        status: "aprovada",
+        observacao: req.observacao,
+        data_criacao: req.created_at,
+        aprovado_por: user.email,
+        pdf_url: pdfUrl,
+        pdf_file_name: fileName,
+        itens: (itensData || []).map((item) => ({
+          produto: item.produto,
+          unidade: item.unidade,
+          quantidade: item.quantidade,
+        })),
+      };
 
-        await fetch(N8N_APROVACAO_WEBHOOK_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
+      const webhookOk = await enviarWebhook(N8N_APROVACAO_WEBHOOK_URL, payload);
+
+      if (webhookOk) {
+        toast({
+          title: "Requisição aprovada!",
+          description: "PDF gerado com sucesso e registrado no rastreio.",
         });
-      } catch (webhookError) {
-        // Não bloqueia a aprovação se o webhook falhar
-        console.error("Erro ao enviar webhook de aprovação para o n8n:", webhookError);
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Aviso: envio ao n8n falhou",
+          description: `A requisição #${req.id} foi aprovada, mas o envio ao n8n falhou (o PDF não vai para o Drive automaticamente). Confira o n8n.`,
+        });
       }
-
-      toast({
-        title: "Requisição aprovada!",
-        description: "PDF gerado com sucesso e registrado no rastreio.",
-      });
 
       setSelectedReq(null);
       fetchRequisicoes();
@@ -578,7 +583,9 @@ const FilaRequisicoes = () => {
     <Layout>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-3xl font-bold">Fila de Requisições</h2>
+          <h2 className="text-3xl font-bold">
+            {isCompras ? "Fila de Requisições" : "Minhas Requisições"}
+          </h2>
           <Button onClick={fetchRequisicoes} variant="outline" className="gap-2">
             <RefreshCw className="h-4 w-4" />
             Atualizar
@@ -710,6 +717,7 @@ const FilaRequisicoes = () => {
                     <TableRow>
                       <TableHead>ID</TableHead>
                       <TableHead>Data</TableHead>
+                      {isCompras && <TableHead>Conta</TableHead>}
                       <TableHead>Solicitante</TableHead>
                       <TableHead>Destino</TableHead>
                       <TableHead>Status</TableHead>
@@ -719,7 +727,7 @@ const FilaRequisicoes = () => {
                   <TableBody>
                     {requisicoesFiltered.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
+                        <TableCell colSpan={isCompras ? 7 : 6} className="text-center py-12 text-muted-foreground">
                           Nenhuma requisição encontrada
                         </TableCell>
                       </TableRow>
@@ -732,6 +740,13 @@ const FilaRequisicoes = () => {
                               locale: ptBR,
                             })}
                           </TableCell>
+                          {isCompras && (
+                            <TableCell>
+                              <Badge variant="outline" className="font-medium whitespace-nowrap">
+                                {req.conta_nome || "—"}
+                              </Badge>
+                            </TableCell>
+                          )}
                           <TableCell>{req.solicitante}</TableCell>
                           <TableCell>{req.destino}</TableCell>
                           <TableCell>
@@ -750,7 +765,7 @@ const FilaRequisicoes = () => {
                               >
                                 <Eye className="h-4 w-4" />
                               </Button>
-                              {req.status === "pendente" && (
+                              {isCompras && req.status === "pendente" && (
                                 <>
                                   <Button
                                     size="icon"
@@ -786,15 +801,17 @@ const FilaRequisicoes = () => {
                                   <FileText className="h-4 w-4" />
                                 )}
                               </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-8 w-8 rounded-full border text-destructive hover:text-destructive hover:bg-destructive/10"
-                                onClick={() => setDeletingReq(req)}
-                                title="Excluir"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
+                              {isCompras && (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 rounded-full border text-destructive hover:text-destructive hover:bg-destructive/10"
+                                  onClick={() => setDeletingReq(req)}
+                                  title="Excluir"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -815,6 +832,10 @@ const FilaRequisicoes = () => {
             </DialogHeader>
             <div className="space-y-4">
               <div className="grid md:grid-cols-2 gap-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">Conta solicitante</p>
+                  <p className="font-medium">{selectedReq?.conta_nome || "—"}</p>
+                </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Solicitante</p>
                   <p className="font-medium">{selectedReq?.solicitante}</p>
@@ -890,7 +911,7 @@ const FilaRequisicoes = () => {
                   Gerar PDF
                 </Button>
 
-              {selectedReq?.status === "pendente" && (
+              {isCompras && selectedReq?.status === "pendente" && (
                 <Button
                   onClick={() => requestAprovar(selectedReq)}
                   className="w-full gap-2"

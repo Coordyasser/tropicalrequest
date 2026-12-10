@@ -29,10 +29,11 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetchAll";
 import { useToast } from "@/hooks/use-toast";
+import { usePerfil } from "@/hooks/usePerfil";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
-import { Loader2, MoreHorizontal, RefreshCw, User, MapPin, CalendarDays, Search, X } from "lucide-react";
+import { Loader2, MoreHorizontal, RefreshCw, User, MapPin, CalendarDays, Search, X, Building2 } from "lucide-react";
 
 type Fase = "novas" | "aguardando_liberacao" | "em_cotacao" | "finalizadas" | "arquivadas";
 
@@ -48,12 +49,14 @@ const COLUNAS: { fase: Fase; titulo: string }[] = [
 // acumula todo o histórico). Cada coluna mostra os mais recentes em blocos.
 const CARTOES_POR_BLOCO = 50;
 
-const COLUNAS_SELECT =
-  "id, solicitante, destino, local_origem, status, observacao, created_at, fase, fase_atualizada_em, drive_url";
+// "*" em vez da lista de colunas: conta_nome só existe depois da migration
+// de contas, e pedir uma coluna que não existe derruba a consulta inteira.
+const COLUNAS_SELECT = "*";
 
 interface Requisicao {
   id: number;
   solicitante: string;
+  conta_nome: string | null;
   destino: string;
   local_origem: string;
   status: string;
@@ -93,18 +96,20 @@ const Kanban = () => {
   const [selectedReq, setSelectedReq] = useState<Requisicao | null>(null);
   const [itens, setItens] = useState<Item[]>([]);
   const { toast } = useToast();
+  // Compras: quadro com as requisições aprovadas de todas as contas, e só
+  // Compras move cartões. Conta de setor: o banco só devolve as dela; vê
+  // inclusive as pendentes (aguardando aprovação), sem poder mover.
+  const { isCompras, carregando: carregandoPerfil } = usePerfil();
+  const podeMover = isCompras;
 
   const fetchRequisicoes = async () => {
     setLoading(true);
     try {
-      const data = await fetchAll<Requisicao>((from, to) =>
-        supabase
-          .from("requisicoes")
-          .select(COLUNAS_SELECT)
-          .neq("status", "pendente")
-          .order("created_at", { ascending: false })
-          .range(from, to)
-      );
+      const data = await fetchAll<Requisicao>((from, to) => {
+        let query = supabase.from("requisicoes").select(COLUNAS_SELECT);
+        if (isCompras) query = query.neq("status", "pendente");
+        return query.order("created_at", { ascending: false }).range(from, to);
+      });
       setRequisicoes(data);
     } catch (error) {
       toast({
@@ -118,12 +123,13 @@ const Kanban = () => {
   };
 
   useEffect(() => {
+    if (carregandoPerfil) return;
     fetchRequisicoes();
 
     const aplicarAlteracao = (req: Requisicao) => {
-      // Pendentes ainda estão na Fila aguardando aprovação: só entram no
-      // quadro depois de aprovadas.
-      if (req.status === "pendente") {
+      // Para Compras, pendentes ainda estão na Fila aguardando aprovação:
+      // só entram no quadro depois de aprovadas.
+      if (isCompras && req.status === "pendente") {
         setRequisicoes((prev) => prev.filter((r) => r.id !== req.id));
         setSelectedReq((prev) => (prev?.id === req.id ? null : prev));
         return;
@@ -137,8 +143,9 @@ const Kanban = () => {
       setSelectedReq((prev) => (prev?.id === req.id ? { ...prev, ...req } : prev));
     };
 
-    // Todos usam a mesma conta: qualquer mudança feita em outra máquina
-    // (mover cartão, nova requisição, aprovação, exclusão) chega por aqui.
+    // Mudanças feitas em outra máquina (mover cartão, nova requisição,
+    // aprovação, exclusão) chegam por aqui. As regras do banco também valem
+    // no tempo real: uma conta de setor só recebe as próprias requisições.
     let jaConectou = false;
     const canal = supabase
       .channel("kanban-requisicoes")
@@ -165,9 +172,11 @@ const Kanban = () => {
     return () => {
       supabase.removeChannel(canal);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carregandoPerfil, isCompras]);
 
   const moverRequisicao = async (id: number, novaFase: Fase) => {
+    if (!podeMover) return;
     const anterior = requisicoes.find((r) => r.id === id);
     if (!anterior || anterior.fase === novaFase) return;
 
@@ -269,7 +278,9 @@ const Kanban = () => {
     <Layout>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-3xl font-bold">Painel de Pedidos de Compra</h2>
+          <h2 className="text-3xl font-bold">
+            {isCompras ? "Painel de Pedidos de Compra" : "Minhas Requisições"}
+          </h2>
           <div className="flex items-center gap-2">
             <div className="relative w-56">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -318,6 +329,7 @@ const Kanban = () => {
                 <div
                   key={col.fase}
                   onDragOver={(e) => {
+                    if (!podeMover) return;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
                     if (overFase !== col.fase) setOverFase(col.fase);
@@ -325,7 +337,7 @@ const Kanban = () => {
                   onDragLeave={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverFase(null);
                   }}
-                  onDrop={(e) => handleDrop(e, col.fase)}
+                  onDrop={(e) => podeMover && handleDrop(e, col.fase)}
                   className={cn(
                     "w-72 shrink-0 lg:w-auto lg:flex-1 lg:min-w-0 rounded-xl bg-card shadow-md border flex flex-col max-h-[calc(100vh-14rem)] transition-colors",
                     overFase === col.fase && "ring-2 ring-primary bg-primary/5"
@@ -340,7 +352,7 @@ const Kanban = () => {
                     {cartoes.map((req) => (
                       <div
                         key={req.id}
-                        draggable
+                        draggable={podeMover}
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/plain", String(req.id));
                           e.dataTransfer.effectAllowed = "move";
@@ -352,7 +364,8 @@ const Kanban = () => {
                         }}
                         onClick={() => abrirDetalhes(req)}
                         className={cn(
-                          "rounded-lg border bg-background p-2.5 shadow-sm cursor-grab active:cursor-grabbing hover:border-primary/60 transition-all",
+                          "rounded-lg border bg-background p-2.5 shadow-sm hover:border-primary/60 transition-all",
+                          podeMover ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
                           draggingId === req.id && "opacity-40"
                         )}
                       >
@@ -362,10 +375,19 @@ const Kanban = () => {
                             <Badge className={cn("text-[10px] px-1.5 py-0", getStatusColor(req.status))}>
                               {req.status}
                             </Badge>
-                            <MenuMover req={req} />
+                            {podeMover && <MenuMover req={req} />}
                           </div>
                         </div>
                         <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                          {isCompras && (
+                            <p
+                              className="flex items-center gap-1.5 min-w-0 font-semibold text-foreground"
+                              title="Conta solicitante"
+                            >
+                              <Building2 className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{req.conta_nome || "—"}</span>
+                            </p>
+                          )}
                           <p className="flex items-center gap-1.5 min-w-0" title={req.solicitante}>
                             <User className="h-3 w-3 shrink-0" />
                             <span className="truncate">{req.solicitante}</span>
@@ -411,6 +433,10 @@ const Kanban = () => {
               <div className="space-y-4">
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
+                    <p className="text-sm text-muted-foreground">Conta solicitante</p>
+                    <p className="font-medium">{selectedReq.conta_nome || "—"}</p>
+                  </div>
+                  <div>
                     <p className="text-sm text-muted-foreground">Solicitante</p>
                     <p className="font-medium">{selectedReq.solicitante}</p>
                   </div>
@@ -441,18 +467,26 @@ const Kanban = () => {
 
                 <div>
                   <p className="text-sm text-muted-foreground mb-2">Fase</p>
-                  <div className="flex flex-wrap gap-2">
-                    {COLUNAS.map((col) => (
-                      <Button
-                        key={col.fase}
-                        size="sm"
-                        variant={selectedReq.fase === col.fase ? "default" : "outline"}
-                        onClick={() => moverRequisicao(selectedReq.id, col.fase)}
-                      >
-                        {col.titulo}
-                      </Button>
-                    ))}
-                  </div>
+                  {podeMover ? (
+                    <div className="flex flex-wrap gap-2">
+                      {COLUNAS.map((col) => (
+                        <Button
+                          key={col.fase}
+                          size="sm"
+                          variant={selectedReq.fase === col.fase ? "default" : "outline"}
+                          onClick={() => moverRequisicao(selectedReq.id, col.fase)}
+                        >
+                          {col.titulo}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="font-medium">
+                      {selectedReq.status === "pendente"
+                        ? "Aguardando aprovação do Setor de Compras"
+                        : COLUNAS.find((col) => col.fase === selectedReq.fase)?.titulo ?? selectedReq.fase}
+                    </p>
+                  )}
                 </div>
 
                 <div>

@@ -16,6 +16,21 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// ALLOWED_ORIGIN aceita uma ou mais origens separadas por vírgula, ex.:
+// "https://tropicalrequest.vercel.app,http://localhost:8080". A barra final é
+// ignorada: o navegador compara a origem exata, que nunca termina em "/".
+// Cada resposta devolve a origem de quem chamou, se ela estiver na lista.
+const origensPermitidas = allowedOrigin
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+function origemPermitida(req: Request): string {
+  if (origensPermitidas.includes('*')) return '*';
+  const origem = req.headers.get('Origin') ?? '';
+  return origensPermitidas.includes(origem) ? origem : (origensPermitidas[0] ?? '*');
+}
+
 function responder(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
     status,
@@ -25,7 +40,7 @@ function responder(status: number, body: Record<string, unknown>) {
 
 const SENHA_MINIMA = 6;
 
-serve(async (req) => {
+const tratar = async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -159,4 +174,11 @@ serve(async (req) => {
     console.error('Erro em gerenciar-contas:', error);
     return responder(500, { error: (error as Error).message || 'Erro interno' });
   }
+};
+
+serve(async (req) => {
+  const resposta = await tratar(req);
+  resposta.headers.set('Access-Control-Allow-Origin', origemPermitida(req));
+  resposta.headers.append('Vary', 'Origin');
+  return resposta;
 });

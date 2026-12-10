@@ -20,6 +20,13 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         rewrite: () => "/webhook/06bec45c-a4a9-4bdc-a4cd-a9c1fb64247d",
       },
+      // Requisição criada por conta de setor. Não usar "/api/n8n/nova-...":
+      // a chave "/api/n8n/nova" casa com qualquer caminho que comece por ela.
+      "/api/n8n/setor": {
+        target: "https://n8n-webhook.72.60.7.155.sslip.io",
+        changeOrigin: true,
+        rewrite: () => "/webhook/7ad56a0c-b376-45d1-8b55-286b4223912a",
+      },
     },
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
