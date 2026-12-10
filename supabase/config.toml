@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.salvar-drive-url]
 verify_jwt = false
+
+[functions.gerenciar-contas]
+verify_jwt = false

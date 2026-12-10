@@ -1,0 +1,121 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+// Criar e alterar contas de setor. Só a conta de Compras pode chamar.
+// Criar conta para outra pessoa exige a chave de administrador
+// (service role), que não pode ficar no navegador: por isso passa por aqui.
+//
+// Ações:
+//   { acao: "criar", email, senha, nome }
+//   { acao: "atualizar", id, nome?, senha? }
+
+const allowedOrigin = Deno.env.get('ALLOWED_ORIGIN') || '*';
+const corsHeaders = {
+  'Access-Control-Allow-Origin': allowedOrigin,
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+function responder(status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+const SENHA_MINIMA = 6;
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { headers: corsHeaders });
+  }
+  if (req.method !== 'POST') {
+    return responder(405, { error: 'Método não permitido' });
+  }
+
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader) {
+    return responder(401, { error: 'Não autorizado' });
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+  const userSupabase = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: { user }, error: authError } = await userSupabase.auth.getUser();
+  if (authError || !user) {
+    return responder(401, { error: 'Não autorizado' });
+  }
+
+  const admin = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+
+  const { data: papelCompras } = await admin
+    .from('user_roles')
+    .select('id')
+    .eq('user_id', user.id)
+    .eq('role', 'compras')
+    .maybeSingle();
+  if (!papelCompras) {
+    return responder(403, { error: 'Só a conta do Setor de Compras pode gerenciar contas' });
+  }
+
+  try {
+    const body = await req.json();
+    const acao = body?.acao;
+
+    if (acao === 'criar') {
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const senha = typeof body.senha === 'string' ? body.senha : '';
+      const nome = typeof body.nome === 'string' ? body.nome.trim() : '';
+
+      if (!email || !email.includes('@')) return responder(400, { error: 'E-mail inválido' });
+      if (!nome) return responder(400, { error: 'Informe o nome do setor' });
+      if (senha.length < SENHA_MINIMA) {
+        return responder(400, { error: `A senha precisa ter pelo menos ${SENHA_MINIMA} caracteres` });
+      }
+
+      // O gatilho criar_perfil_nova_conta cria o perfil de setor com este nome
+      const { data, error } = await admin.auth.admin.createUser({
+        email,
+        password: senha,
+        email_confirm: true,
+        user_metadata: { nome },
+      });
+      if (error) {
+        const jaExiste = /already|registered|exists/i.test(error.message);
+        return responder(400, { error: jaExiste ? 'Já existe uma conta com esse e-mail' : error.message });
+      }
+      return responder(200, { ok: true, id: data.user?.id });
+    }
+
+    if (acao === 'atualizar') {
+      const id = typeof body.id === 'string' ? body.id : '';
+      if (!id) return responder(400, { error: 'Conta não informada' });
+
+      const { data: alvo } = await admin.from('perfis').select('id').eq('id', id).maybeSingle();
+      if (!alvo) return responder(404, { error: 'Conta não encontrada' });
+
+      if (body.nome !== undefined) {
+        const nome = typeof body.nome === 'string' ? body.nome.trim() : '';
+        if (!nome) return responder(400, { error: 'Informe o nome do setor' });
+        const { error } = await admin.from('perfis').update({ nome }).eq('id', id);
+        if (error) throw error;
+      }
+
+      if (body.senha !== undefined) {
+        const senha = typeof body.senha === 'string' ? body.senha : '';
+        if (senha.length < SENHA_MINIMA) {
+          return responder(400, { error: `A senha precisa ter pelo menos ${SENHA_MINIMA} caracteres` });
+        }
+        const { error } = await admin.auth.admin.updateUserById(id, { password: senha });
+        if (error) throw error;
+      }
+
+      return responder(200, { ok: true });
+    }
+
+    return responder(400, { error: 'Ação inválida' });
+  } catch (error) {
+    console.error('Erro em gerenciar-contas:', error);
+    return responder(500, { error: (error as Error).message || 'Erro interno' });
+  }
+});
