@@ -157,7 +157,7 @@ export type Database = {
           solicitante: string
           status: string
           updated_at: string | null
-          user_id: string
+          user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -174,7 +174,7 @@ export type Database = {
           solicitante: string
           status?: string
           updated_at?: string | null
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           conta_nome?: string | null
@@ -190,7 +190,7 @@ export type Database = {
           solicitante?: string
           status?: string
           updated_at?: string | null
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: []
       }
