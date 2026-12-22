@@ -338,6 +338,7 @@ export const ProdutoCombobox = React.memo(({
 
       {/* PIN Dialog para autenticação */}
       <PinDialog
+        acao="geral"
         open={showPinDialog}
         onOpenChange={setShowPinDialog}
         onSuccess={handlePinSuccess}

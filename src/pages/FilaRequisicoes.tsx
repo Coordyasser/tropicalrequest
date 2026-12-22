@@ -103,7 +103,8 @@ const FilaRequisicoes = () => {
   const [showPinDialog, setShowPinDialog] = useState(false);
   const [pendingApprovalReq, setPendingApprovalReq] = useState<Requisicao | null>(null);
   const [pendingEditReq, setPendingEditReq] = useState<Requisicao | null>(null);
-  const [pinAction, setPinAction] = useState<"aprovar" | "editar">("aprovar");
+  const [pendingDeleteReq, setPendingDeleteReq] = useState<Requisicao | null>(null);
+  const [pinAction, setPinAction] = useState<"aprovar" | "editar" | "excluir">("aprovar");
   const { toast } = useToast();
   // Compras vê todas e aprova/edita/exclui. Uma conta de setor só recebe
   // do banco as próprias requisições e só consulta.
@@ -375,6 +376,12 @@ const FilaRequisicoes = () => {
     setShowPinDialog(true);
   };
 
+  const requestExcluir = (req: Requisicao) => {
+    setPendingDeleteReq(req);
+    setPinAction("excluir");
+    setShowPinDialog(true);
+  };
+
   const handlePinSuccess = () => {
     if (pinAction === "aprovar" && pendingApprovalReq) {
       handleAprovar(pendingApprovalReq);
@@ -382,6 +389,10 @@ const FilaRequisicoes = () => {
     } else if (pinAction === "editar" && pendingEditReq) {
       handleEditarRequisicao(pendingEditReq);
       setPendingEditReq(null);
+    } else if (pinAction === "excluir" && pendingDeleteReq) {
+      // Abre a confirmação "Tem certeza?"; só ela exclui de fato
+      setDeletingReq(pendingDeleteReq);
+      setPendingDeleteReq(null);
     }
   };
 
@@ -806,7 +817,7 @@ const FilaRequisicoes = () => {
                                   size="icon"
                                   variant="ghost"
                                   className="h-8 w-8 rounded-full border text-destructive hover:text-destructive hover:bg-destructive/10"
-                                  onClick={() => setDeletingReq(req)}
+                                  onClick={() => requestExcluir(req)}
                                   title="Excluir"
                                 >
                                   <Trash2 className="h-4 w-4" />
@@ -1079,13 +1090,14 @@ const FilaRequisicoes = () => {
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* PIN Dialog para aprovar requisição */}
+        {/* PIN Dialog para aprovar, editar ou excluir requisição */}
         <PinDialog
+          acao={pinAction === "editar" ? "editar" : "geral"}
           open={showPinDialog}
           onOpenChange={setShowPinDialog}
           onSuccess={handlePinSuccess}
           title="PIN Necessário"
-          description={pinAction === "aprovar" ? "Digite o PIN para aprovar a requisição" : "Digite o PIN para editar a requisição"}
+          description={`Digite o PIN para ${pinAction} a requisição`}
         />
       </div>
     </Layout>

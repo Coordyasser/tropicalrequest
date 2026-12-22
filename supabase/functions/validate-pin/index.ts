@@ -68,6 +68,14 @@ function clearAttempts(ip: string): void {
   attempts.delete(ip);
 }
 
+// São dois PINs, cada um no seu secret:
+//   acao "editar"    -> APP_PIN        (editar requisição pendente)
+//   qualquer outra   -> APP_PIN_GERAL  (aprovar, excluir, mexer em locais e produtos)
+// Sem acao (aba antiga ainda aberta) vale o PIN geral.
+function secretDaAcao(acao: unknown): string {
+  return acao === 'editar' ? 'APP_PIN' : 'APP_PIN_GERAL';
+}
+
 const tratar = async (req: Request): Promise<Response> => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -76,18 +84,21 @@ const tratar = async (req: Request): Promise<Response> => {
 
   const ip = getClientIp(req);
 
-  if (isRateLimited(ip)) {
-    return new Response(
-      JSON.stringify({ valid: false, error: 'Muitas tentativas. Tente novamente em 15 minutos.' }),
-      {
-        status: 429,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      }
-    );
-  }
-
   try {
-    const { pin } = await req.json();
+    const { pin, acao } = await req.json();
+    const nomeSecret = secretDaAcao(acao);
+    // Tentativas contadas por PIN: acertar um não zera os erros do outro
+    const chave = `${ip}|${nomeSecret}`;
+
+    if (isRateLimited(chave)) {
+      return new Response(
+        JSON.stringify({ valid: false, error: 'Muitas tentativas. Tente novamente em 15 minutos.' }),
+        {
+          status: 429,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
+    }
 
     if (!pin || typeof pin !== 'string') {
       return new Response(
@@ -99,10 +110,10 @@ const tratar = async (req: Request): Promise<Response> => {
       );
     }
 
-    const appPin = Deno.env.get('APP_PIN');
+    const appPin = Deno.env.get(nomeSecret);
 
     if (!appPin) {
-      console.error('APP_PIN não configurado no ambiente');
+      console.error(`${nomeSecret} não configurado no ambiente`);
       return new Response(
         JSON.stringify({ valid: false, error: 'PIN não configurado no sistema' }),
         {
@@ -123,9 +134,9 @@ const tratar = async (req: Request): Promise<Response> => {
     const isValid = diff === 0;
 
     if (isValid) {
-      clearAttempts(ip);
+      clearAttempts(chave);
     } else {
-      recordAttempt(ip);
+      recordAttempt(chave);
     }
 
     return new Response(

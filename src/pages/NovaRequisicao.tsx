@@ -480,6 +480,7 @@ const NovaRequisicao = () => {
 
         {/* PIN Dialog para Local de Origem */}
         <PinDialog
+          acao="geral"
           open={showPinDialog}
           onOpenChange={setShowPinDialog}
           onSuccess={handlePinSuccess}

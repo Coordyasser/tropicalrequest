@@ -15,7 +15,11 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, Lock } from "lucide-react";
 
+// "editar" usa o PIN de edição de requisição; "geral" usa o das demais ações
+export type PinAcao = "editar" | "geral";
+
 interface PinDialogProps {
+  acao: PinAcao;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
@@ -24,6 +28,7 @@ interface PinDialogProps {
 }
 
 export function PinDialog({
+  acao,
   open,
   onOpenChange,
   onSuccess,
@@ -47,7 +52,7 @@ export function PinDialog({
       const { data, error: fnError } = await supabase.functions.invoke(
         "validate-pin",
         {
-          body: { pin },
+          body: { pin, acao },
         }
       );
 
