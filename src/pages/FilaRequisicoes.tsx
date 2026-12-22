@@ -53,6 +53,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { PinDialog } from "@/components/PinDialog";
 import { LinkDrive } from "@/components/LinkDrive";
+import { AprovadaEm } from "@/components/AprovadaEm";
 import { usePerfil } from "@/hooks/usePerfil";
 import { enviarWebhook } from "@/lib/enviarWebhook";
 
@@ -870,6 +871,9 @@ const FilaRequisicoes = () => {
                     {selectedReq?.status}
                   </Badge>
                 </div>
+                {selectedReq && (
+                  <AprovadaEm requisicaoId={selectedReq.id} status={selectedReq.status} />
+                )}
               </div>
 
               {selectedReq && (

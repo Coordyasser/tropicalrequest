@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { LinkDrive } from "@/components/LinkDrive";
+import { AprovadaEm } from "@/components/AprovadaEm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -454,6 +455,7 @@ const Kanban = () => {
                     <p className="text-sm text-muted-foreground">Status</p>
                     <Badge className={getStatusColor(selectedReq.status)}>{selectedReq.status}</Badge>
                   </div>
+                  <AprovadaEm requisicaoId={selectedReq.id} status={selectedReq.status} />
                 </div>
 
                 <LinkDrive status={selectedReq.status} driveUrl={selectedReq.drive_url} />
